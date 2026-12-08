@@ -1,0 +1,77 @@
+version: '3.8'
+
+services:
+  drupal:
+    image: drupal:11-php8.3-apache
+    container_name: drupal
+    restart: unless-stopped
+    environment:
+      - DRUPAL_DATABASE_HOST=database
+      - DRUPAL_DATABASE_NAME=${DB_NAME:-drupal}
+      - DRUPAL_DATABASE_USER=${DB_USER:-drupal}
+      - DRUPAL_DATABASE_PASSWORD=${DB_PASSWORD}
+      - DRUPAL_DATABASE_PREFIX=${DB_PREFIX:-}
+      - DRUPAL_HASH_SALT=${DRUPAL_HASH_SALT}
+      - DRUPAL_TRUSTED_HOST_PATTERNS=${TRUSTED_HOST_PATTERNS:-^localhost$}
+      - PHP_MEMORY_LIMIT=${PHP_MEMORY_LIMIT:-256M}
+      - PHP_MAX_EXECUTION_TIME=${PHP_MAX_EXECUTION_TIME:-240}
+      - PHP_UPLOAD_MAX_FILESIZE=${PHP_UPLOAD_MAX_FILESIZE:-64M}
+      - PHP_POST_MAX_SIZE=${PHP_POST_MAX_SIZE:-64M}
+    volumes:
+      - drupal_modules:/var/www/html/modules
+      - drupal_profiles:/var/www/html/profiles
+      - drupal_themes:/var/www/html/themes
+      - drupal_sites:/var/www/html/sites
+      - drupal_private:/var/www/html/private
+      - ./config/php.ini:/usr/local/etc/php/conf.d/custom.ini:ro
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - drupal_net
+
+  database:
+    image: mariadb:11
+    container_name: drupal_db
+    restart: unless-stopped
+    command: >
+      --innodb-buffer-pool-size=256M
+      --max-connections=200
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+    environment:
+      - MYSQL_DATABASE=${DB_NAME:-drupal}
+      - MYSQL_USER=${DB_USER:-drupal}
+      - MYSQL_PASSWORD=${DB_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
+    volumes:
+      - drupal_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - drupal_net
+
+volumes:
+  drupal_modules:
+  drupal_profiles:
+  drupal_themes:
+  drupal_sites:
+  drupal_private:
+  drupal_db_data:
+
+networks:
+  drupal_net:
+    driver: bridge
